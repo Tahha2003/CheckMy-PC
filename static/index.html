@@ -1,0 +1,230 @@
+<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>PC Upgrade Recommender</title>
+	<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50">
+	<div class="max-w-6xl mx-auto p-6">
+		<header class="mb-6 flex items-start justify-between gap-4">
+			<div>
+				<h1 class="text-3xl font-bold">PC Upgrade Recommender</h1>
+				<p class="text-slate-600">Paste specs JSON from the collector or use the sample.</p>
+			</div>
+		</header>
+
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+			<section class="lg:col-span-1">
+				<div class="bg-white rounded shadow p-4">
+					<h2 class="font-semibold mb-3">Your Specs JSON</h2>
+					<textarea id="specs" class="w-full h-64 p-3 border rounded font-mono text-sm" placeholder='{"cpu_model":"..."}'></textarea>
+					<div class="flex gap-3 mt-3">
+						<button id="sample" class="px-4 py-2 bg-slate-200 rounded">Load Sample</button>
+						<button id="analyze" class="px-4 py-2 bg-blue-600 text-white rounded">Analyze</button>
+					</div>
+				</div>
+			</section>
+			<section class="lg:col-span-2">
+				<div id="summary" class="mb-4"></div>
+				<div class="mb-3 flex gap-2">
+					<button data-filter="all" class="filter-btn px-3 py-1.5 rounded bg-slate-200" aria-pressed="true">All</button>
+					<button data-filter="software" class="filter-btn px-3 py-1.5 rounded bg-slate-200">Software</button>
+					<button data-filter="game" class="filter-btn px-3 py-1.5 rounded bg-slate-200">Games</button>
+				</div>
+				<div id="result" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+			</section>
+		</div>
+	</div>
+
+	<script>
+		const sample = {
+			os_name: "Windows",
+			os_version: "10.0",
+			cpu_model: "Intel Core i5-10400",
+			cpu_cores: 6,
+			cpu_threads: 12,
+			gpu_model: "NVIDIA GeForce GTX 1660",
+			gpu_vram_mb: 6144,
+			primary_storage_type: "HDD",
+			primary_storage_total_gb: 1000,
+			primary_storage_free_gb: 150,
+			ram_mb: 8192,
+			directx_version: "DirectX 12"
+		};
+
+		document.getElementById('sample').onclick = () => {
+			document.getElementById('specs').value = JSON.stringify(sample, null, 2);
+		};
+
+		document.getElementById('analyze').onclick = async () => {
+			const text = document.getElementById('specs').value.trim();
+			let payload;
+			try { payload = JSON.parse(text); } catch(e) {
+				alert("Invalid JSON"); return;
+			}
+			const res = await fetch("/api/ingest", {
+				method: "POST",
+				headers: {"Content-Type": "application/json"},
+				body: JSON.stringify(payload)
+			});
+			const data = await res.json();
+			render(data);
+		};
+
+		function pill(text, color){
+			const colors = {
+				ok: "bg-emerald-100 text-emerald-800",
+				warn: "bg-amber-100 text-amber-800",
+				bad: "bg-rose-100 text-rose-800",
+			};
+			return `<span class="px-2 py-1 rounded ${colors[color]} text-xs">${text}</span>`;
+		}
+
+		function iconFor(name){
+			const n = (name || "").toLowerCase();
+			if(n.includes("photoshop")) return "🅿️";
+			if(n.includes("illustrator")) return "✒️";
+			if(n.includes("premiere")) return "🎬";
+			if(n.includes("after effects")) return "✨";
+			if(n.includes("lightroom")) return "📸";
+			if(n.includes("autocad")) return "📐";
+			if(n.includes("revit")) return "🏗️";
+			if(n.includes("blender")) return "🧊";
+			if(n.includes("sketchup")) return "📦";
+			if(n.includes("solidworks")) return "⚙️";
+			if(n.includes("unity")) return "🕹️";
+			if(n.includes("unreal")) return "🎮";
+			if(n.includes("davinci")) return "🎞️";
+			if(n.includes("3ds max")) return "🧱";
+			if(n.includes("maya")) return "🗿";
+			if(n.includes("fusion")) return "🧩";
+			if(n.includes("android studio")) return "🤖";
+			if(n.includes("visual studio")) return "🧰";
+			if(n.includes("code")) return "</>";
+			if(n.includes("chrome")) return "🌐";
+			if(n.includes("obs")) return "📡";
+			if(n.includes("zoom")) return "📹";
+			if(n.includes("figma")) return "🎨";
+			if(n.includes("affinity") || n.includes("corel")) return "🖌️";
+			if(n.includes("office") || n.includes("word") || n.includes("excel")) return "📄";
+			return "🖥️";
+		}
+
+		function progressBar(value){
+			const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+			return `
+				<div class="h-2 bg-slate-200 rounded">
+					<div class="h-2 rounded ${pct>=100? 'bg-emerald-500' : pct>=70 ? 'bg-amber-500' : 'bg-rose-500'}" style="width:${pct}%"></div>
+				</div>
+			`;
+		}
+
+		let lastData = null;
+
+		function render(data){
+			lastData = data;
+			const s = data.summary;
+			const badge = (status) => status === "runs_smoothly" ? pill("Smooth", "ok") :
+				status === "might_struggle" ? pill("Might Struggle","warn") :
+				pill("Upgrade Needed","bad");
+
+			const cards = data.details.map(d => {
+				const icon = iconFor(d.software);
+				const pctRec = Math.min(1, d.score_rec);
+				return `
+					<div class="p-4 bg-white rounded-xl shadow border border-slate-100 hover:shadow-md transition">
+						<div class="flex items-start justify-between">
+							<div class="flex items-center gap-3">
+								<div class="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-base">${icon}</div>
+								<div class="font-semibold">${d.software}</div>
+							</div>
+							<div>${badge(d.status)}</div>
+						</div>
+						<div class="mt-3 text-xs text-slate-600">Score vs Recommended</div>
+						<div class="mt-1">${progressBar(pctRec)}</div>
+						<div class="text-xs text-slate-500 mt-1">Min: ${d.score_min.toFixed(2)} • Rec: ${d.score_rec.toFixed(2)}</div>
+						${d.bottlenecks.length ? `
+							<div class="mt-3">
+								<div class="text-sm font-medium">Bottlenecks</div>
+								<ul class="list-disc pl-6 text-sm">
+									${d.bottlenecks.map(b => `<li>${b.dim} gap: ${b.gap}</li>`).join("")}
+								</ul>
+							</div>` : `<div class="mt-3 text-sm text-emerald-700">No bottlenecks detected.</div>`}
+						<div class="mt-3">
+							<div class="text-sm font-medium">Suggested Upgrades</div>
+							<ul class="list-disc pl-6 text-sm">
+								${d.suggested_upgrades.map(u => `<li>${u.action}${u.approx_cost_usd ? ` (~$${Math.round(u.approx_cost_usd)})`:""}</li>`).join("")}
+							</ul>
+						</div>
+					</div>
+				`;
+			}).join("");
+
+			document.getElementById('summary').innerHTML = `
+				<div class="bg-white rounded shadow p-4 flex flex-wrap gap-4 items-center">
+					<div class="text-slate-700">Smooth: <b>${s.runs_smoothly.length}</b></div>
+					<div class="text-slate-700">Might Struggle: <b>${s.might_struggle.length}</b></div>
+					<div class="text-slate-700">Upgrade Needed: <b>${s.upgrade_needed.length}</b></div>
+				</div>
+			`;
+			document.getElementById('result').innerHTML = cards;
+
+			setupFilters();
+		}
+
+		function setupFilters(){
+			const buttons = document.querySelectorAll('.filter-btn');
+			buttons.forEach(btn => {
+				btn.onclick = () => {
+					buttons.forEach(b => b.classList.remove('bg-blue-600','text-white'));
+					buttons.forEach(b => b.setAttribute('aria-pressed','false'));
+					btn.classList.add('bg-blue-600','text-white');
+					btn.setAttribute('aria-pressed','true');
+					applyFilter(btn.dataset.filter);
+				};
+			});
+		}
+
+		function applyFilter(kind){
+			if(!lastData) return;
+			const list = lastData.details.filter(d => kind === 'all' ? true : d.category === kind);
+			document.getElementById('result').innerHTML = list.map(d => {
+				const icon = iconFor(d.software);
+				const pctRec = Math.min(1, d.score_rec);
+				const badge = (status) => status === "runs_smoothly" ? pill("Smooth", "ok") :
+					status === "might_struggle" ? pill("Might Struggle","warn") : pill("Upgrade Needed","bad");
+				return `
+					<div class="p-4 bg-white rounded-xl shadow border border-slate-100 hover:shadow-md transition">
+						<div class="flex items-start justify-between">
+							<div class="flex items-center gap-3">
+								<div class="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-base">${icon}</div>
+								<div class="font-semibold">${d.software}</div>
+							</div>
+							<div>${badge(d.status)}</div>
+						</div>
+						<div class="mt-3 text-xs text-slate-600">Score vs Recommended</div>
+						<div class="mt-1">${progressBar(pctRec)}</div>
+						<div class="text-xs text-slate-500 mt-1">Min: ${d.score_min.toFixed(2)} • Rec: ${d.score_rec.toFixed(2)}</div>
+						${d.bottlenecks.length ? `
+							<div class="mt-3">
+								<div class="text-sm font-medium">Bottlenecks</div>
+								<ul class="list-disc pl-6 text-sm">
+									${d.bottlenecks.map(b => `<li>${b.dim} gap: ${b.gap}</li>`).join("")}
+								</ul>
+							</div>` : `<div class="mt-3 text-sm text-emerald-700">No bottlenecks detected.</div>`}
+						<div class="mt-3">
+							<div class="text-sm font-medium">Suggested Upgrades</div>
+							<ul class="list-disc pl-6 text-sm">
+								${d.suggested_upgrades.map(u => `<li>${u.action}${u.approx_cost_usd ? ` (~$${Math.round(u.approx_cost_usd)})`:""}</li>`).join("")}
+							</ul>
+						</div>
+					</div>
+				`;
+			}).join('');
+		}
+	</script>
+</body>
+</html>
+
+
